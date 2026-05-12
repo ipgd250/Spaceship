@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>🚀 Cosmic Measurement Quiz | Space Voyager</title>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="/_sdk/data_sdk.js"></script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,600;14..32,700;14..32,800&display=swap');
+    * { font-family: 'Inter', system-ui, sans-serif; }
+    
+    @keyframes slideIn { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes popGlow { 0% { transform: scale(0.92); opacity: 0; } 80% { transform: scale(1.02); } 100% { transform: scale(1); opacity: 1; } }
+    @keyframes confettiFall { 0% { transform: translateY(-20vh) rotate(0deg); opacity: 1; } 100% { transform: translateY(100vh) rotate(720deg); opacity: 0; } }
+    @keyframes floatEmoji { 0%,100% { transform: translateY(0px) rotate(0deg); } 50% { transform: translateY(-12px) rotate(3deg); } }
+    @keyframes bounceSoft { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+
+    .animate-slide { animation: slideIn 0.3s cubic-bezier(0.2, 0.9, 0.4, 1.1); }
+    .animate-pop { animation: popGlow 0.35s ease-out; }
+    .float-emoji { animation: floatEmoji 4s infinite ease-in-out; will-change: transform; }
+    .bounce-soft { animation: bounceSoft 1.8s infinite ease-in-out; }
+    
+    .star-bg { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+    .star { position: absolute; background: white; border-radius: 50%; opacity: 0.6; animation: twinkleStars 3s infinite alternate; }
+    @keyframes twinkleStars { 0% { opacity: 0.2; transform: scale(1); } 100% { opacity: 1; transform: scale(1.1); } }
+    .meteor { position: fixed; top: -60px; width: 2px; height: 70px; background: linear-gradient(180deg, #ffdd99, transparent); opacity: 0.8; animation: meteorDash 2.8s linear infinite; z-index: 1; pointer-events: none; }
+    @keyframes meteorDash { 0% { transform: translateY(0) translateX(0) rotate(25deg); opacity: 1; } 100% { transform: translateY(100vh) translateX(-120px) rotate(25deg); opacity: 0; } }
+    
+    .toast-notification {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: white;
+      border-radius: 12px;
+      padding: 12px 20px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      z-index: 10000;
+      animation: slideIn 0.3s ease-out;
+    }
+  </style>
+ </head>
+ <body class="min-h-screen" style="background: radial-gradient(ellipse at 30% 40%, #0b0f2a, #030617); overflow-x: hidden;">
+   <div id="space-layer" class="star-bg"></div>
+   <div id="app-root" class="relative z-10 min-h-screen flex items-center justify-center p-4"></div>
+
+   <script>
+     // Your Google Sheets Web App URL
+     const GOOGLE_SHEETS_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbyMFOTJAtCpq79n3T0AgVav0wWJ_ZijAxWuP-nCCW011CB8T37vK_kIPcmcm4K0RtgeVw/exec";
+     
+     // QUIZ DATA
+     const QUIZ_SET = [
+       { id:1, text:"Which of the following is the longest?", type:"mc", options:["5 cm","5 m","5 mm","5 km"], correct:3, marks:14 },
+       { id:2, text:"Convert 2 km to m.", type:"mc", options:["20 m","200 m","2,000 m","20,000 m"], correct:2, marks:14 },
+       { id:3, text:"A pencil is 15 cm long. What is the length in millimetres?", type:"mc", options:["150 mm","15 mm","1,500 mm","105 mm"], correct:0, marks:14 },
+       { id:4, text:"A 120 m ribbon was divided equally among 3 pupils. Calculate the length received by each pupil.", type:"mc", options:["30 m","40 m","60 m","45 m"], correct:1, marks:14 },
+       { id:5, text:"A ribbon measuring 6 m was used to decorate. After using 2 m 20 cm, the remaining ribbon was divided equally among 2 pupils. Length each pupil gets?", type:"mc", options:["1 m 90 cm","2 m 90 cm","1 m 80 cm","90 cm"], correct:0, marks:14 },
+       { id:6, text:"A teacher has 10 m ribbon cut into equal pieces. Suggest two different possible lengths for each piece.", type:"open", marks:30, validCombos: [
+           // Standard formats
+           { len:"1 m", pieces:"10" }, { len:"50 cm", pieces:"20" }, { len:"2 m", pieces:"5" },
+           { len:"25 cm", pieces:"40" }, { len:"5 m", pieces:"2" }, { len:"100 cm", pieces:"10" },
+           // Additional variations for validation (without spaces)
+           { len:"1m", pieces:"10" }, { len:"50cm", pieces:"20" }, { len:"2m", pieces:"5" },
+           { len:"25cm", pieces:"40" }, { len:"5m", pieces:"2" }, { len:"100cm", pieces:"10" }
+       ] }
+     ];
+     
+     let appConfig = { app_title: "Measurement Quiz", class_name: "Mathematics - Length & Measurement" };
+     let studentName = "";
+     let currentQIdx = 0;
+     let userAnswers = Array(6).fill(null);
+     let answeredStatus = Array(6).fill(false);
+     let introPhase = 0;
+     
+     function showToast(message, isError = false) {
+       const toast = document.createElement("div");
+       toast.className = "toast-notification";
+       toast.style.backgroundColor = isError ? "#fee2e2" : "#dcfce7";
+       toast.style.color = isError ? "#dc2626" : "#16a34a";
+       toast.style.borderLeft = `4px solid ${isError ? "#dc2626" : "#16a34a"}`;
+       toast.innerHTML = `
+         <div class="flex items-center gap-2">
+           ${isError ? '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>' : '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>'}
+           <span>${message}</span>
+         </div>
+       `;
+       document.body.appendChild(toast);
+       setTimeout(() => toast.remove(), 3000);
+     }
+     
+     // Normalize string for comparison (remove spaces, convert to lowercase)
+     function normalizeString(str) {
+       return str.toString().toLowerCase().replace(/\s/g, '');
+     }
+     
+     function isAnswerCorrect(idx) {
+       const q = QUIZ_SET[idx];
+       if (q.type === "mc") {
+         return userAnswers[idx] === q.correct;
+       } else if (q.type === "open") {
+         if (!userAnswers[idx]) return false;
+         const ans = userAnswers[idx];
+         const len1Raw = (ans.len1 || "").toString().toLowerCase().trim();
+         const pcs1Raw = (ans.pieces1 || "").toString().toLowerCase().trim();
+         const len2Raw = (ans.len2 || "").toString().toLowerCase().trim();
+         const pcs2Raw = (ans.pieces2 || "").toString().toLowerCase().trim();
+         
+         // Normalize by removing spaces
+         const len1 = normalizeString(len1Raw);
+         const pcs1 = normalizeString(pcs1Raw);
+         const len2 = normalizeString(len2Raw);
+         const pcs2 = normalizeString(pcs2Raw);
+         
+         // Define valid combinations in normalized form
+         const validCombosNormalized = [
+           { len: "1m", pieces: "10" },
+           { len: "50cm", pieces: "20" },
+           { len: "2m", pieces: "5" },
+           { len: "25cm", pieces: "40" },
+           { len: "5m", pieces: "2" },
+           { len: "100cm", pieces: "10" }
+         ];
+         
+         // Check if the combination matches any valid combo
+         const isValidCombo = (len, pieces) => {
+           return validCombosNormalized.some(combo => 
+             len === combo.len && pieces === combo.pieces
+           );
+         };
+         
+         const match1 = isValidCombo(len1, pcs1);
+         const match2 = isValidCombo(len2, pcs2);
+         
+         return match1 && match2 && len1Raw !== "" && pcs1Raw !== "" && len2Raw !== "" && pcs2Raw !== "";
+       }
+       return false;
+     }
+     
+     function computeTotalScore() {
+       let total = 0;
+       for (let i=0;i<6;i++) if(isAnswerCorrect(i)) total += QUIZ_SET[i].marks;
+       return total;
+     }
+     
+     function areAllQuestionsAnswered() {
+       return answeredStatus.every(status => status === true);
+     }
+     
+     function triggerConfettiCelebration() {
+       const container = document.createElement("div");
+       container.style.position = "fixed";
+       container.style.inset = "0";
+       container.style.pointerEvents = "none";
+       container.style.zIndex = "1000";
+       document.body.appendChild(container);
+       const emojis = ["🎉","✨","⭐","🌟","🎊","🏆","📏","🧮"];
+       for (let i=0;i<60;i++) {
+         const conf = document.createElement("div");
+         conf.innerText = emojis[Math.floor(Math.random()*emojis.length)];
+         conf.style.position = "absolute";
+         conf.style.left = Math.random() * 100 + "%";
+         conf.style.top = "-30px";
+         conf.style.fontSize = (18 + Math.random() * 28) + "px";
+         conf.style.animation = `confettiFall ${2+Math.random()*2}s linear forwards`;
+         conf.style.transform = `rotate(${Math.random()*360}deg)`;
+         container.appendChild(conf);
+         setTimeout(() => conf.remove(), 3000);
+       }
+       setTimeout(() => container.remove(), 5000);
+     }
+     
+     async function saveToGoogleSheets() {
+       const totalScore = computeTotalScore();
+       const answers = userAnswers.map((a, i) => {
+         if (QUIZ_SET[i].type === 'mc') {
+           return a !== null ? QUIZ_SET[i].options[a] : "Not answered";
+         } else {
+           return a ? `${a.len1 || ''} = ${a.pieces1 || ''} pieces, ${a.len2 || ''} = ${a.pieces2 || ''} pieces` : "Not answered";
+         }
+       });
+       
+       // Create a form element to submit (bypasses CORS)
+       const form = document.createElement('form');
+       form.method = 'POST';
+       form.action = GOOGLE_SHEETS_WEBAPP_URL;
+       form.target = 'hidden_iframe';
+       
+       // Create hidden iframe to handle response
+       const iframe = document.createElement('iframe');
+       iframe.name = 'hidden_iframe';
+       iframe.style.display = 'none';
+       document.body.appendChild(iframe);
+       
+       // Add data as form fields
+       const fields = {
+         studentName: studentName,
+         score: totalScore,
+         q1: answers[0],
+         q2: answers[1],
+         q3: answers[2],
+         q4: answers[3],
+         q5: answers[4],
+         q6: answers[5],
+         timestamp: new Date().toLocaleString()
+       };
+       
+       for (const [key, value] of Object.entries(fields)) {
+         const input = document.createElement('input');
+         input.type = 'hidden';
+         input.name = key;
+         input.value = value;
+         form.appendChild(input);
+       }
+       
+       document.body.appendChild(form);
+       
+       return new Promise((resolve) => {
+         iframe.onload = () => {
+           setTimeout(() => {
+             document.body.removeChild(form);
+             document.body.removeChild(iframe);
+             resolve({ success: true });
+           }, 500);
+         };
+         
+         form.submit();
+       });
+     }
+     
+     function renderFullApp() {
+       const root = document.getElementById("app-root");
+       if (!root) return;
+       
+       if (introPhase === 0) {
+         root.innerHTML = renderWelcomeIntro();
+       } else if (!studentName) {
+         root.innerHTML = renderNameEntry();
+       } else if (currentQIdx < 6) {
+         root.innerHTML = renderCurrentQuestion();
+       } else {
+         root.innerHTML = renderFinalResults();
+       }
+       lucide.createIcons();
+       attachAllEvents();
+     }
+     
+     function renderWelcomeIntro() {
+       return `
+         <div id="intro-screen" class="w-full max-w-2xl cursor-pointer relative animate-slide">
+           <div class="bg-gradient-to-t from-indigo-800 via-purple-700 to-sky-800 rounded-3xl p-8 text-center border-4 border-cyan-300 shadow-2xl backdrop-blur-sm">
+             <div class="flex justify-center gap-4 mb-6">
+               <span class="text-7xl float-emoji">🚀</span>
+               <span class="text-7xl bounce-soft">📐</span>
+               <span class="text-7xl float-emoji">🧑‍🚀</span>
+             </div>
+             <h1 class="text-4xl font-black text-white drop-shadow-lg">${appConfig.app_title || "Measurement Quiz"}</h1>
+             <p class="text-cyan-100 text-xl font-semibold mt-2">${appConfig.class_name}</p>
+             <div class="mt-6 bg-white/20 rounded-2xl p-5 mx-2">
+               <div class="flex gap-3 justify-center items-center">
+                 <div class="character-face w-16 h-16 bg-amber-400 rounded-full flex items-center justify-center text-4xl shadow-xl">👩‍🚀</div>
+                 <p class="text-white font-bold text-left">"Astronaut ready! Let's explore length units and become measurement masters!" 🌟</p>
+               </div>
+             </div>
+             <div class="mt-6 text-white/80 font-semibold animate-pulse">Tap anywhere →</div>
+           </div>
+         </div>
+       `;
+     }
+     
+     function renderNameEntry() {
+       return `
+         <div class="w-full max-w-md animate-slide">
+           <div class="bg-gradient-to-br from-sky-100 via-white to-indigo-50 rounded-3xl shadow-2xl p-7 border-4 border-sky-300">
+             <div class="flex gap-3 items-center mb-5">
+               <div class="text-6xl">🧑‍🚀</div>
+               <div class="relative bg-yellow-100 rounded-2xl p-3 flex-1 border-2 border-amber-400">
+                 <div class="absolute -left-3 top-3 w-3 h-3 border-l-8 border-l-transparent border-r-8 border-r-amber-400 border-t-8 border-t-transparent"></div>
+                 <p class="font-bold text-purple-800">Mission control needs your name, cadet!</p>
+               </div>
+             </div>
+             <input id="studentNameInput" type="text" placeholder="Enter your name" class="w-full p-4 text-lg rounded-xl border-3 border-purple-400 focus:outline-none focus:border-pink-500 font-semibold"/>
+             <button id="startQuizBtn" class="mt-6 w-full bg-gradient-to-r from-purple-500 to-pink-500 hover:to-pink-600 text-white font-bold py-3 rounded-xl text-xl flex items-center justify-center gap-2 transition shadow-xl">🚀 Begin Mission <i data-lucide="rocket"></i></button>
+             <div class="mt-4 text-xs text-center text-purple-700">⭐ 6 questions · 5 x 14% + 1 x 30% ⭐</div>
+           </div>
+         </div>
+       `;
+     }
+     
+     function renderCurrentQuestion() {
+       const q = QUIZ_SET[currentQIdx];
+       const isAnswered = answeredStatus[currentQIdx];
+       const ansValue = userAnswers[currentQIdx];
+       const correctFlag = isAnswered && isAnswerCorrect(currentQIdx);
+       
+       let bodyContent = "";
+       if (q.type === "mc") {
+         bodyContent = `
+           <div class="space-y-3 mt-2">
+             ${q.options.map((opt, idx) => {
+               let styleClass = "bg-white hover:bg-indigo-50 border-2 border-gray-200 text-gray-800";
+               if (isAnswered && idx === q.correct) styleClass = "bg-green-200 border-4 border-green-600 text-green-900 shadow-md";
+               else if (isAnswered && ansValue === idx && idx !== q.correct) styleClass = "bg-red-200 border-4 border-red-600 text-red-900";
+               else if (!isAnswered && ansValue === idx) styleClass = "bg-purple-100 border-4 border-purple-500";
+               return `<button data-mc-index="${idx}" class="answer-mc w-full p-3 rounded-xl font-bold text-left transition-all flex gap-3 items-center ${styleClass} ${isAnswered ? "cursor-default" : "cursor-pointer"}">
+                 <span class="w-7 h-7 rounded-full bg-gray-300 inline-flex items-center justify-center font-black">${String.fromCharCode(65+idx)}</span> ${opt}
+                 ${isAnswered && idx===q.correct ? '<i data-lucide="check-circle" class="ml-auto text-green-700"></i>' : ''}
+                 ${isAnswered && ansValue===idx && idx!==q.correct ? '<i data-lucide="x-circle" class="ml-auto text-red-700"></i>' : ''}
+               </button>`;
+             }).join("")}
+           </div>
+           ${isAnswered ? `<div class="mt-4 p-3 rounded-xl ${correctFlag ? 'bg-green-100 border-l-8 border-green-500' : 'bg-red-100 border-l-8 border-red-500'} font-semibold flex items-center gap-2"><i data-lucide="${correctFlag ? 'thumbs-up' : 'alert-triangle'}"></i> ${correctFlag ? '✅ Correct! +' + q.marks + '%' : '❌ Incorrect. Keep practicing!'}</div>` : ''}
+         `;
+       } else {
+         const len1 = ansValue?.len1 || "";
+         const pcs1 = ansValue?.pieces1 || "";
+         const len2 = ansValue?.len2 || "";
+         const pcs2 = ansValue?.pieces2 || "";
+         bodyContent = `
+           <div class="bg-white/90 rounded-2xl p-3 mt-2">
+             <table class="w-full border-collapse text-sm">
+               <thead><tr class="bg-purple-600 text-white"><th class="p-2 border">Possible Length</th><th class="p-2 border">Number of Pieces</th>;</thead>
+               <tbody>
+                 <tr><td class="border p-2"><input id="open_len1" type="text" class="w-full p-2 border rounded" value="${escapeHtml(len1)}" ${isAnswered ? "disabled" : ""} placeholder=""></td>
+                 <td class="border p-2"><input id="open_pcs1" type="text" class="w-full p-2 border rounded" value="${escapeHtml(pcs1)}" ${isAnswered ? "disabled" : ""} placeholder=""></td>
+                 </tr>
+                 <tr><td class="border p-2"><input id="open_len2" type="text" class="w-full p-2 border rounded" value="${escapeHtml(len2)}" ${isAnswered ? "disabled" : ""} placeholder=""></td>
+                 <td class="border p-2"><input id="open_pcs2" type="text" class="w-full p-2 border rounded" value="${escapeHtml(pcs2)}" ${isAnswered ? "disabled" : ""} placeholder=""></td>
+                 </tr>
+               </tbody>
+             </table>
+           </div>
+           ${isAnswered ? `<div class="mt-4 p-3 rounded-xl ${correctFlag ? 'bg-green-100 border-l-8 border-green-600' : 'bg-red-100 border-l-8 border-red-600'} font-semibold">${correctFlag ? '🎉 Great job! Both suggestions are valid!' : '❌ Incorrect. Please try different lengths.'}</div>` : ''}
+         `;
+       }
+       
+       const showSubmitButton = (currentQIdx === 5);
+       const allAnswered = areAllQuestionsAnswered();
+       
+       return `
+         <div class="w-full max-w-3xl mx-auto animate-slide">
+           <div class="bg-gradient-to-br from-blue-50 to-purple-50 rounded-3xl overflow-hidden shadow-2xl border-4 border-indigo-300">
+             <div class="bg-gradient-to-r from-blue-700 via-indigo-600 to-purple-700 p-4 text-white">
+               <div class="flex justify-between items-start">
+                 <div><p class="text-xs font-bold uppercase tracking-wider">Question ${currentQIdx+1} of 6</p><h2 class="text-xl font-bold mt-1">${escapeHtml(q.text)}</h2></div>
+                 <div class="bg-white/20 px-3 py-1 rounded-full text-sm font-black">📊 ${q.marks}%</div>
+               </div>
+               <div class="h-2 bg-white/30 mt-3 rounded-full"><div class="h-2 bg-yellow-300 rounded-full transition-all" style="width: ${((currentQIdx+1)/6)*100}%"></div></div>
+             </div>
+             <div class="p-5 max-h-[60vh] overflow-y-auto">
+               ${bodyContent}
+             </div>
+             <div class="border-t-4 border-purple-200 p-4 flex gap-2 flex-wrap bg-white">
+               <button id="prevQuestionBtn" class="px-4 py-2 bg-gray-500 text-white rounded-xl font-bold flex gap-1 items-center ${currentQIdx===0 ? 'opacity-40 cursor-not-allowed' : 'hover:bg-gray-600'}"><i data-lucide="chevron-left"></i> Prev</button>
+               <button id="skipQuestionBtn" class="px-4 py-2 bg-amber-500 text-white rounded-xl font-bold flex gap-1 items-center hover:bg-amber-600"><i data-lucide="skip-forward"></i> Skip</button>
+               ${showSubmitButton ? 
+                 `<button id="finalSubmitBtn" class="px-5 py-2 ${allAnswered ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-400 cursor-not-allowed'} text-white rounded-xl font-bold ml-auto flex gap-1 items-center transition" ${!allAnswered ? 'disabled' : ''}><i data-lucide="check"></i> Submit All Answers & Finish</button>` : 
+                 ''}
+             </div>
+           </div>
+         </div>
+       `;
+     }
+     
+     function renderFinalResults() {
+       const totalPct = computeTotalScore();
+       const perfect = totalPct === 100;
+       if (perfect) setTimeout(() => triggerConfettiCelebration(), 200);
+       
+       let gradeMsg = "";
+       if (totalPct === 100) gradeMsg = "🏆 Perfect Score! Cosmic Legend! 🏆";
+       else if (totalPct >= 80) gradeMsg = "🌟 Stellar Performance! 🌟";
+       else if (totalPct >= 60) gradeMsg = "👍 Good Work! Almost there!";
+       else gradeMsg = "💪 Keep Practicing, Cadet!";
+       
+       return `
+         <div class="w-full max-w-2xl animate-slide">
+           <div class="bg-white rounded-3xl shadow-2xl p-6 border-4 border-fuchsia-300">
+             <div class="text-center">
+               <div class="text-8xl mb-2">${perfect ? "🏅🚀" : "📏✨"}</div>
+               <h1 class="text-3xl font-black bg-gradient-to-r from-purple-700 to-pink-600 bg-clip-text text-transparent">${gradeMsg}</h1>
+               <p class="text-gray-600 font-bold">${escapeHtml(studentName)}'s mission report</p>
+             </div>
+             <div class="bg-sky-100 p-4 rounded-2xl text-center mb-5">
+               <p class="text-sky-700 text-sm">Total Score</p>
+               <p class="text-3xl font-black">${totalPct}%</p>
+             </div>
+             <div class="bg-gray-100 rounded-2xl p-3 max-h-48 overflow-y-auto">
+               ${QUIZ_SET.map((q,i) => `<div class="flex justify-between items-center border-b p-2"><span>Q${i+1}: ${q.type==='mc'? 'MCQ' : 'Open'}</span><span class="font-bold ${isAnswerCorrect(i)?'text-green-600':'text-red-500'}">${isAnswerCorrect(i) ? `✅ +${q.marks}%` : `❌ 0%`}</span></div>`).join('')}
+             </div>
+             <div class="flex gap-3 mt-6">
+               <button id="saveResultsFinalBtn" class="flex-1 bg-indigo-600 text-white py-3 rounded-xl font-bold hover:bg-indigo-700 flex items-center justify-center gap-2 transition"><i data-lucide="database"></i> Save Results to Google Sheets</button>
+               <button id="retakeQuizFinalBtn" class="flex-1 bg-gray-700 text-white py-3 rounded-xl font-bold hover:bg-gray-800 flex items-center justify-center gap-2 transition"><i data-lucide="refresh-cw"></i> Retake Quiz</button>
+             </div>
+           </div>
+         </div>
+       `;
+     }
+     
+     function escapeHtml(str) { 
+       if (!str) return "";
+       return String(str).replace(/[&<>]/g, function(m){
+         if(m==='&') return '&amp;'; 
+         if(m==='<') return '&lt;'; 
+         if(m==='>') return '&gt;'; 
+         return m;
+       }); 
+     }
+     
+     function attachAllEvents() {
+       const introDiv = document.getElementById("intro-screen");
+       if (introDiv) introDiv.addEventListener("click", () => { introPhase = 1; renderFullApp(); });
+       
+       const startBtn = document.getElementById("startQuizBtn");
+       if (startBtn) {
+         startBtn.addEventListener("click", () => {
+           const nameInput = document.getElementById("studentNameInput");
+           if (nameInput && nameInput.value.trim()) { 
+             studentName = nameInput.value.trim(); 
+             renderFullApp(); 
+           }
+           else alert("Please enter your name, cadet!");
+         });
+       }
+       
+       document.querySelectorAll(".answer-mc").forEach(btn => {
+         btn.addEventListener("click", (e) => {
+           if (answeredStatus[currentQIdx]) return;
+           const idxVal = parseInt(btn.getAttribute("data-mc-index"));
+           if (!isNaN(idxVal)) {
+             userAnswers[currentQIdx] = idxVal;
+             answeredStatus[currentQIdx] = true;
+             renderFullApp();
+           }
+         });
+       });
+       
+       const len1i = document.getElementById("open_len1");
+       const pcs1i = document.getElementById("open_pcs1");
+       const len2i = document.getElementById("open_len2");
+       const pcs2i = document.getElementById("open_pcs2");
+       if (len1i && pcs1i && len2i && pcs2i && !answeredStatus[currentQIdx]) {
+         const syncOpen = () => {
+           if (!answeredStatus[currentQIdx]) {
+             userAnswers[currentQIdx] = { 
+               len1: len1i.value, 
+               pieces1: pcs1i.value, 
+               len2: len2i.value, 
+               pieces2: pcs2i.value 
+             };
+           }
+         };
+         len1i.addEventListener("input", syncOpen); 
+         pcs1i.addEventListener("input", syncOpen);
+         len2i.addEventListener("input", syncOpen); 
+         pcs2i.addEventListener("input", syncOpen);
+         
+         const checkAndAutoAnswer = () => {
+           if (!answeredStatus[currentQIdx] && currentQIdx === 5) {
+             const ans = userAnswers[currentQIdx];
+             if (ans && ans.len1?.trim() && ans.pieces1?.trim() && ans.len2?.trim() && ans.pieces2?.trim()) {
+               answeredStatus[currentQIdx] = true;
+               renderFullApp();
+             }
+           }
+         };
+         
+         len1i.addEventListener("blur", checkAndAutoAnswer);
+         pcs1i.addEventListener("blur", checkAndAutoAnswer);
+         len2i.addEventListener("blur", checkAndAutoAnswer);
+         pcs2i.addEventListener("blur", checkAndAutoAnswer);
+       }
+       
+       const finalSubmit = document.getElementById("finalSubmitBtn");
+       if (finalSubmit) {
+         finalSubmit.addEventListener("click", () => {
+           if (!areAllQuestionsAnswered()) {
+             alert("Please answer all 6 questions before submitting!");
+             return;
+           }
+           
+           const q6Answer = userAnswers[5];
+           if (!q6Answer || !q6Answer.len1?.trim() || !q6Answer.pieces1?.trim() || !q6Answer.len2?.trim() || !q6Answer.pieces2?.trim()) {
+             alert("Please complete Question 6 with both length and piece values before submitting!");
+             return;
+           }
+           
+           currentQIdx = 6;
+           renderFullApp();
+         });
+       }
+       
+       const prevBtn = document.getElementById("prevQuestionBtn");
+       if (prevBtn) {
+         prevBtn.addEventListener("click", () => { 
+           if(currentQIdx > 0) { 
+             currentQIdx--; 
+             renderFullApp(); 
+           }
+         });
+       }
+       
+       const skipBtn = document.getElementById("skipQuestionBtn");
+       if (skipBtn) {
+         skipBtn.addEventListener("click", () => { 
+           if(currentQIdx < 5) { 
+             currentQIdx++; 
+             renderFullApp(); 
+           } else if(currentQIdx === 5) {
+             if (areAllQuestionsAnswered()) {
+               currentQIdx = 6;
+               renderFullApp();
+             } else {
+               alert("Please answer all questions before finishing. Use the Submit button when ready!");
+             }
+           }
+         });
+       }
+       
+       const saveRes = document.getElementById("saveResultsFinalBtn");
+       if (saveRes) {
+         saveRes.addEventListener("click", async () => {
+           saveRes.disabled = true;
+           saveRes.innerHTML = '<i data-lucide="loader" class="animate-spin"></i> Saving...';
+           lucide.createIcons();
+           
+           const result = await saveToGoogleSheets();
+           
+           if (result.success) {
+             showToast("✅ Results saved successfully to Google Sheets!");
+             saveRes.innerHTML = '<i data-lucide="check"></i> Saved Successfully!';
+             setTimeout(() => {
+               saveRes.innerHTML = '<i data-lucide="database"></i> Save Results to Google Sheets';
+               saveRes.disabled = false;
+               lucide.createIcons();
+             }, 2000);
+           } else {
+             showToast("❌ Failed to save results. Check your Google Apps Script deployment.", true);
+             saveRes.innerHTML = '<i data-lucide="alert-circle"></i> Error Saving';
+             setTimeout(() => {
+               saveRes.innerHTML = '<i data-lucide="database"></i> Save Results to Google Sheets';
+               saveRes.disabled = false;
+               lucide.createIcons();
+             }, 2000);
+           }
+         });
+       }
+       
+       const retakeFinal = document.getElementById("retakeQuizFinalBtn");
+       if (retakeFinal) {
+         retakeFinal.addEventListener("click", () => { 
+           studentName=""; 
+           currentQIdx=0; 
+           userAnswers=Array(6).fill(null); 
+           answeredStatus=Array(6).fill(false); 
+           introPhase=1; 
+           renderFullApp(); 
+         });
+       }
+     }
+     
+     function populateStars() {
+       const spaceLayer = document.getElementById("space-layer");
+       if(spaceLayer) {
+         for(let i=0;i<120;i++){ 
+           let sz = Math.random()*3+1; 
+           let star=document.createElement("div"); 
+           star.className="star"; 
+           star.style.width=sz+"px"; 
+           star.style.height=sz+"px"; 
+           star.style.left=Math.random()*100+"%"; 
+           star.style.top=Math.random()*100+"%"; 
+           star.style.animationDelay=Math.random()*5+"s"; 
+           star.style.background=`hsl(${Math.random()*60+20}, 80%, 75%)`; 
+           spaceLayer.appendChild(star); 
+         }
+       }
+       for(let m=0;m<3;m++){ 
+         let meteor=document.createElement("div"); 
+         meteor.className="meteor"; 
+         meteor.style.left=Math.random()*80+10+"%"; 
+         meteor.style.animationDuration=2+Math.random()*2+"s"; 
+         meteor.style.animationDelay=m*1.2+"s"; 
+         document.body.appendChild(meteor); 
+       }
+     }
+     
+     function initSDKAndRender(){
+       window.elementSdk?.init({ defaultConfig: appConfig, onConfigChange: (c)=>{ appConfig=c; renderFullApp(); } });
+       window.dataSdk?.init({ onDataChanged: (d)=>{} });
+       populateStars();
+       renderFullApp();
+     }
+     
+     window.addEventListener("DOMContentLoaded", initSDKAndRender);
+   </script>
+ </body>
+</html>
